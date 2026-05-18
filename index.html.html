@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ETH 抄底财务管理系统</title>
+    <style>
+        :root {
+            --up-color: #f6465d;   /* 亏损（原程序币安色） */
+            --down-color: #0ecb81; /* 盈利（原程序币安色） */
+            --bg-color: #000000;
+            --panel-bg: #0b0b0b;
+            --border-color: #222222;
+        }
+
+        body { 
+            background: var(--bg-color); 
+            color: #fff; 
+            font-family: sans-serif; 
+            margin: 0; 
+            padding: 15px;
+            box-sizing: border-box;
+            user-select: none; 
+        }
+
+        /* 顶部状态栏 */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+        .clock { 
+            font-size: 28px; 
+            font-weight: 900; 
+            color: #fff; 
+        }
+        .eth-live-box {
+            text-align: right;
+        }
+        .eth-title { font-size: 14px; color: #888; font-weight: bold; }
+        .eth-price { font-size: 26px; font-weight: 900; color: var(--down-color); }
+
+        /* 总计资产看板 */
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        @media(min-width: 600px) {
+            .dashboard { grid-template-columns: repeat(4, 1fr); }
+        }
+        .card {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            padding: 12px;
+            border-radius: 6px;
+        }
+        .card h3 { margin: 0 0 5px 0; color: #666; font-size: 12px; font-weight: bold; }
+        .card .value { font-size: 20px; font-weight: 900; }
+
+        /* 记账控制面板 */
+        .record-panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        .panel-title { font-size: 16px; font-weight: bold; color: #aaa; margin-bottom: 12px; }
+        .form-row { display: flex; gap: 10px; margin-bottom: 12px; }
+        .form-group { flex: 1; display: flex; flex-direction: column; }
+        .form-group label { font-size: 12px; color: #666; margin-bottom: 4px; font-weight: bold; }
+        .form-group input { 
+            background: #111; 
+            border: 1px solid #333; 
+            color: #fff; 
+            padding: 10px; 
+            font-size: 16px; 
+            font-weight: bold; 
+            border-radius: 4px; 
+            outline: none; 
+        }
+        .form-group input:focus { border-color: #666; }
+        .submit-btn { 
+            width: 100%; 
+            padding: 12px; 
+            background: #222; 
+            color: #fff; 
+            border: 1px solid #444; 
+            font-size: 16px; 
+            font-weight: bold; 
+            border-radius: 4px; 
+            cursor: pointer; 
+        }
+        .submit-btn:active { background: #333; }
+
+        /* 交易明细列表 */
+        .list-container {
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 10px;
+            overflow-x: auto;
+        }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+        th, td { padding: 10px 8px; border-bottom: 1px solid #111; }
+        th { color: #555; font-weight: bold; font-size: 12px; }
+        .profit { color: var(--down-color); font-weight: bold; }
+        .loss { color: var(--up-color); font-weight: bold; }
+        
+        .delete-btn {
+            background: none;
+            border: none;
+            color: #555;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 12px;
+        }
+        .delete-btn:hover { color: var(--up-color); }
+    </style>
+</head>
+<body>
+
+    <div class="top-bar">
+        <div class="clock" id="clock">00:00:00</div>
+        <div class="eth-live-box">
+            <div class="eth-title">ETHUSDT 实时价</div>
+            <div class="eth-price" id="eth-live-price">----.--</div>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <div class="card">
+            <h3>总持仓数量</h3>
+            <div class="value" id="total-qty">0.0000</div>
+        </div>
+        <div class="card">
+            <h3>总投入成本 (U)</h3>
+            <div class="value" id="total-cost">0.00</div>
+        </div>
+        <div class="card">
+            <h3>当前总市值 (U)</h3>
+            <div class="value" id="total-value">0.00</div>
+        </div>
+        <div class="card">
+            <h3>总动态盈亏</h3>
+            <div class="value" id="total-pnl">0.00 (0.00%)</div>
+        </div>
+    </div>
+
+    <div class="record-panel">
+        <div class="panel-title">⚡ 抄底买入登记 (每跌100U手动一键触发)</div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>抄底买入价 (U)</label>
+                <input type="number" id="ins-price" step="any" placeholder="如 3100" inputmode="decimal">
+            </div>
+            <div class="form-group">
+                <label>单笔定投金额 (U)</label>
+                <input type="number" id="ins-amount" value="10000" step="any" inputmode="decimal">
+            </div>
+        </div>
+        <button class="submit-btn" onclick="addGridRecord()">确认记账并归档</button>
+    </div>
+
+    <div class="list-container">
+        <div class="panel-title" style="margin-bottom:8px;">📋 单笔网格追踪明细</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>成本单价</th>
+                    <th>投入金额</th>
+                    <th>持有数量</th>
+                    <th style="text-align: right;">当前单笔盈亏</th>
+                    <th style="text-align: center;">操作</th>
+                </tr>
+            </thead>
+            <tbody id="record-table-body">
+                </tbody>
+        </table>
+    </div>
+
+    <script>
+        const HOST = "https://data-api.binance.vision";
+        const SYMBOL = "ETHUSDT";
+        
+        let currentETHPrice = 0;
+
+        // 从本地加载抄底数据
+        let gridRecords = JSON.parse(localStorage.getItem('eth_grid_records')) || [];
+
+        // 1. 更新时钟
+        function updateClock() {
+            const now = new Date();
+            const h = now.getHours().toString().padStart(2, '0');
+            const m = now.getMinutes().toString().padStart(2, '0');
+            const s = now.getSeconds().toString().padStart(2, '0');
+            document.getElementById('clock').innerHTML = `${h}:${m}:${s}`;
+        }
+
+        // 2. 实时拉取币安最新价（每0.5秒触发）
+        function fetchLivePrice() {
+            fetch(`${HOST}/api/v3/ticker/price?symbol=${SYMBOL}`)
+                .then(res => res.json())
+                .then(data => {
+                    currentETHPrice = parseFloat(data.price);
+                    document.getElementById('eth-live-price').innerText = currentETHPrice.toFixed(2);
+                    
+                    // 重新执行全局盈亏精算及渲染
+                    calculateAndRender();
+                })
+                .catch(() => {});
+        }
+
+        // 3. 登记一笔抄底
+        function addGridRecord() {
+            const priceInput = document.getElementById('ins-price');
+            const amountInput = document.getElementById('ins-amount');
+            
+            const price = parseFloat(priceInput.value);
+            const amount = parseFloat(amountInput.value);
+
+            if (isNaN(price) || price <= 0 || isNaN(amount) || amount <= 0) {
+                alert("请输入有效的买入价格和金额！");
+                return;
+            }
+
+            const quantity = amount / price; // 自动精算ETH持仓个数
+            const timeStr = new Date().toLocaleString('zh-CN', { hour12: false }).slice(5, -3); // 格式化为 "MM/DD HH:mm"
+
+            const record = {
+                id: Date.now(),
+                time: timeStr,
+                price: price,
+                amount: amount,
+                quantity: quantity
+            };
+
+            gridRecords.push(record);
+            localStorage.setItem('eth_grid_records', JSON.stringify(gridRecords));
+
+            // 自动将“输入框”设定为下一档抄底预期价（原买入价直接减100U），方便你连续抄底
+            priceInput.value = (price - 100).toFixed(0); 
+            
+            calculateAndRender();
+        }
+
+        // 4. 删除特定记账单
+        function deleteRecord(id) {
+            if(confirm('确认清除此笔抄底记录？')) {
+                gridRecords = gridRecords.filter(item => item.id !== id);
+                localStorage.setItem('eth_grid_records', JSON.stringify(gridRecords));
+                calculateAndRender();
+            }
+        }
+
+        // 5. 核心精算与看板全局刷新
+        function calculateAndRender() {
+            let totalCost = 0;
+            let totalQuantity = 0;
+            
+            const tbody = document.getElementById('record-table-body');
+            tbody.innerHTML = '';
+
+            // 逆序排列（最新买的排在最上面）
+            const displayRecords = [...gridRecords].reverse();
+
+            displayRecords.forEach(record => {
+                totalCost += record.amount;
+                totalQuantity += record.quantity;
+
+                let singlePnl = 0;
+                let singleRate = 0;
+                let pnlClass = '';
+
+                if (currentETHPrice > 0) {
+                    const currentVal = record.quantity * currentETHPrice;
+                    singlePnl = currentVal - record.amount;
+                    singleRate = (singlePnl / record.amount) * 100;
+                    pnlClass = singlePnl >= 0 ? 'profit' : 'loss';
+                }
+
+                const pnlText = currentETHPrice > 0 
+                    ? `${singlePnl >= 0 ? '+' : ''}${singlePnl.toFixed(1)} U (${singleRate.toFixed(2)}%)`
+                    : '---';
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="color:#666">${record.time}</td>
+                    <td style="font-weight:bold">$${record.price.toFixed(1)}</td>
+                    <td style="color:#aaa">$${record.amount.toFixed(0)}</td>
+                    <td style="color:#aaa">${record.quantity.toFixed(4)}</td>
+                    <td class="${pnlClass}" style="text-align: right;">${pnlText}</td>
+                    <td style="text-align: center;"><button class="delete-btn" onclick="deleteRecord(${record.id})">×</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            // 填充大持仓看板
+            const totalValue = totalQuantity * currentETHPrice;
+            const totalPnlAmount = totalValue - totalCost;
+            const totalPnlRate = totalCost > 0 ? (totalPnlAmount / totalCost) * 100 : 0;
+
+            document.getElementById('total-qty').innerText = totalQuantity.toFixed(4);
+            document.getElementById('total-cost').innerText = totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            document.getElementById('total-value').innerText = totalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+            const totalPnlEl = document.getElementById('total-pnl');
+            if (currentETHPrice > 0 && totalCost > 0) {
+                totalPnlEl.innerText = `${totalPnlAmount >= 0 ? '+' : ''}${totalPnlAmount.toFixed(2)} (${totalPnlRate.toFixed(2)}%)`;
+                totalPnlEl.className = `value ${totalPnlAmount >= 0 ? 'profit' : 'loss'}`;
+            } else {
+                totalPnlEl.innerText = '0.00 (0.00%)';
+                totalPnlEl.className = 'value';
+            }
+        }
+
+        // 6. 系统全局初始化入网
+        function initSystem() {
+            updateClock();
+            fetchLivePrice();
+            
+            // 自动侦测最后一次抄底价，并在输入框默认提示“低100U”的快捷键
+            if(gridRecords.length > 0) {
+                document.getElementById('ins-price').value = (gridRecords[gridRecords.length - 1].price - 100).toFixed(0);
+            }
+
+            // 定时器配置
+            setInterval(updateClock, 1000);
+            setInterval(fetchLivePrice, 500); // 每0.5秒行情高频刷新
+        }
+
+        window.onload = initSystem;
+    </script>
+</body>
+</html>
